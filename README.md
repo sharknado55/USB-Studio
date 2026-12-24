@@ -25,7 +25,7 @@ If you installed a development build signed with a different key, uninstall it b
 
 ## Build and test
 
-Use JDK 21 for the Android 16 Robolectric tests and install Android SDK Platform 36.1 and Build Tools 36.0.0. Open the project in Android Studio or set `ANDROID_HOME` to the SDK location. From the project root on Windows, run:
+Get the submodule first with `git submodule update --init`. Use JDK 21 for the Android 16 Robolectric tests and install Android SDK Platform 36.1 and Build Tools 36.0.0. Open the project in Android Studio or set `ANDROID_HOME` to the SDK location. From the project root on Windows, run:
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintRelease
@@ -45,6 +45,16 @@ Gradle writes the APK to `app/build/outputs/apk/release/` and the AAB to `app/bu
 
 Before distribution, verify USB attach and permissions, file reads and writes, partitioning, formatting, and image writing on a physical Android device with a spare USB drive. Formatting, partition changes, and image writing can erase data.
 
-## License
+## Fonts and libraries
 
-USB Studio is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). You may use, modify and share it for noncommercial purposes. Commercial use is not permitted.
+- The look comes from [serenity-kit](https://github.com/sharknado55/serenity-kit), under GPL 3. The way its glass bends light is adapted from [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant, under the Apache License 2.0.
+- Google Sans Flex and JetBrains Mono are under the SIL Open Font License.
+- AndroidX, Jetpack Compose, Kotlin and kotlinx.coroutines are under the Apache License 2.0.
+
+The licence texts are part of the app, under Settings, Licences.
+
+## Licence
+
+Copyright (C) 2026 sharknado55. USB Studio is free software under the [GNU General Public License, version 3](LICENSE). It comes without any warranty. The fonts and libraries have their own licences, named above.
+
+Versions 1.0 and 1.1 were released under the PolyForm Noncommercial License 1.0.0. Copies of those versions keep that licence.
