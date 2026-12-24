@@ -62,7 +62,6 @@ data class HexInspectionPayload(
 @Immutable
 data class UsbStudioUiState(
     val currentTab: WorkbenchTab = WorkbenchTab.DRIVES,
-    val darkTheme: Boolean = true,
     val drives: List<UsbDriveDevice> = emptyList(),
     val selectedDriveId: String = "",
     val isScanningBus: Boolean = false,
@@ -74,6 +73,8 @@ data class UsbStudioUiState(
     val fileSearchQuery: String = "",
     val selectedFileForEdit: UsbFileEntry? = null,
     val editingFileText: String = "",
+    /** Why the open file can only be read, or null when it can be saved. */
+    val editingFileReadOnlyReason: String? = null,
     // Formatter State
     val formatLabel: String = "",
     val formatFileSystem: FileSystemType = FileSystemType.FAT32,
@@ -126,6 +127,9 @@ class UsbStudioViewModel(
     private companion object {
         /** Smallest partition that can hold a valid FAT32 volume (65525 clusters of 512 B plus FATs). */
         const val MIN_PARTITION_BYTES = 34L * 1024 * 1024
+
+        /** The editor loads no more than this. */
+        const val MAX_EDITABLE_BYTES = 65536
     }
 
     constructor(application: Application) : this(
@@ -144,10 +148,6 @@ class UsbStudioViewModel(
         } else if (tab == WorkbenchTab.PARTITIONS) {
             syncStagedPartitionsFromSelectedDrive()
         }
-    }
-
-    fun toggleTheme() {
-        _uiState.update { it.copy(darkTheme = !it.darkTheme) }
     }
 
     fun dismissBanner() {
@@ -454,6 +454,11 @@ class UsbStudioViewModel(
 
     fun createOrSaveTextFile(fileName: String, content: String, existingEntry: UsbFileEntry? = null) {
         val drive = _uiState.value.selectedDrive ?: return
+        val readOnlyReason = _uiState.value.editingFileReadOnlyReason
+        if (existingEntry != null && existingEntry == _uiState.value.selectedFileForEdit && readOnlyReason != null) {
+            _uiState.update { it.copy(bannerMessage = readOnlyReason) }
+            return
+        }
         val path = _uiState.value.currentPath
         val parentDocId = _uiState.value.currentSafDocumentId
         viewModelScope.launch {
@@ -481,12 +486,22 @@ class UsbStudioViewModel(
         val drive = _uiState.value.selectedDrive ?: return
         viewModelScope.launch {
             try {
-                val bytes = engine.readFileBytes(drive, entry, maxBytes = 65536)
-                val text = bytes.toString(Charsets.UTF_8)
+                // One byte more than the editor takes tells whether there is more.
+                val bytes = engine.readFileBytes(drive, entry, maxBytes = MAX_EDITABLE_BYTES + 1)
+                val text = String(bytes, 0, minOf(bytes.size, MAX_EDITABLE_BYTES), Charsets.UTF_8)
+                // Saving writes the whole file anew, so whatever the editor can't show would be lost.
+                val reason = when {
+                    bytes.size > MAX_EDITABLE_BYTES || entry.sizeBytes > bytes.size ->
+                        "This file is too long to edit here. Only its beginning is shown."
+                    '\u0000' in text || !text.toByteArray(Charsets.UTF_8).contentEquals(bytes) ->
+                        "This isn't a plain text file, so it can't be edited here."
+                    else -> null
+                }
                 _uiState.update {
                     it.copy(
                         selectedFileForEdit = entry,
-                        editingFileText = text
+                        editingFileText = text,
+                        editingFileReadOnlyReason = reason
                     )
                 }
             } catch (e: Exception) {
@@ -498,7 +513,7 @@ class UsbStudioViewModel(
     }
 
     fun closeFileEditor() {
-        _uiState.update { it.copy(selectedFileForEdit = null, editingFileText = "") }
+        _uiState.update { it.copy(selectedFileForEdit = null, editingFileText = "", editingFileReadOnlyReason = null) }
     }
 
     fun importExternalFileToCurrentDir(uri: Uri, suggestedName: String) {

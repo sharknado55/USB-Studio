@@ -1,0 +1,3 @@
+[submodule "serenity-kit"]
+	path = serenity-kit
+	url = https://github.com/sharknado55/serenity-kit

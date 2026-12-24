@@ -6,12 +6,14 @@ import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -22,7 +24,8 @@ import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.FileBlockTransport
 import com.example.data.UsbDiskEngine
-import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.GlassKind
+import com.example.ui.appLook
 import com.example.viewmodel.UsbStudioViewModel
 import com.example.viewmodel.WorkbenchTab
 import org.junit.Assert.assertEquals
@@ -76,9 +79,7 @@ class UsbStudioUiCujTest {
     private fun launchApp(mountSampleSafDrives: Int = 0) {
         composeTestRule.setContent {
             val state by viewModel.uiState.collectAsState()
-            MyApplicationTheme(darkTheme = state.darkTheme) {
-                UsbStudioApp(state = state, viewModel = viewModel)
-            }
+            UsbStudioApp(state = state, viewModel = viewModel)
         }
         waitUntilWithLooper(timeoutMillis = 8000L) {
             !viewModel.uiState.value.isScanningBus
@@ -92,14 +93,18 @@ class UsbStudioUiCujTest {
         }
     }
 
+    private fun assertTitleIsDisplayed(title: String, screenTag: String) {
+        composeTestRule.onNode(hasText(title) and hasAnyAncestor(hasTestTag(screenTag))).assertIsDisplayed()
+    }
+
     @Test
     fun `cuj0_empty state displays cleanly across all 5 tabs with zero dummy drives`() {
         launchApp(mountSampleSafDrives = 0)
 
         assertTrue(viewModel.uiState.value.drives.isEmpty())
-        composeTestRule.onNodeWithText("usb-studio").assertIsDisplayed()
+        assertTitleIsDisplayed("Drives", "drives_dashboard_list")
         composeTestRule.onNodeWithText("No drive attached").assertIsDisplayed()
-        composeTestRule.onNodeWithText("No Drives Connected").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No USB drive connected").assertIsDisplayed()
         composeTestRule.onNodeWithTag("drives_empty_state_card").assertIsDisplayed()
 
         assertTrue(composeTestRule.onAllNodesWithText("SanDisk", substring = true).fetchSemanticsNodes().isEmpty())
@@ -123,22 +128,26 @@ class UsbStudioUiCujTest {
     }
 
     @Test
-    fun `cuj1_dashboard renders mounted drives, theme toggle, drive switching, and quick tools`() {
+    fun `cuj1_dashboard renders mounted drives, glass setting, drive switching, and quick tools`() {
         launchApp(mountSampleSafDrives = 2)
 
-        composeTestRule.onNodeWithText("usb-studio").assertIsDisplayed()
-        composeTestRule.onNodeWithText("storage").assertIsDisplayed()
-        composeTestRule.onNodeWithText("OTG Disk Hub").assertIsDisplayed()
+        assertTitleIsDisplayed("Drives", "drives_dashboard_list")
+        composeTestRule.onNodeWithText("2 drives ready").assertIsDisplayed()
         composeTestRule.onNodeWithTag("mount_saf_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("scan_usb_bus_button").assertIsDisplayed()
 
-        assertTrue(viewModel.uiState.value.darkTheme)
-        composeTestRule.onNodeWithTag("toggle_theme_button").performClick()
+        assertEquals(GlassKind.Liquid, appLook.kind)
+        composeTestRule.onNodeWithTag("settings_button").performClick()
         composeTestRule.waitForIdle()
-        assertFalse(viewModel.uiState.value.darkTheme)
-        composeTestRule.onNodeWithTag("toggle_theme_button").performClick()
+        composeTestRule.onNodeWithText("Off").performClick()
         composeTestRule.waitForIdle()
-        assertTrue(viewModel.uiState.value.darkTheme)
+        assertEquals(GlassKind.Off, appLook.kind)
+        composeTestRule.onNodeWithText("Liquid").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(GlassKind.Liquid, appLook.kind)
+        composeTestRule.onNodeWithTag("back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertDoesNotExist()
 
         val secondId = viewModel.uiState.value.drives[1].id
         composeTestRule.onNodeWithTag("drives_dashboard_list")
@@ -307,8 +316,8 @@ class UsbStudioUiCujTest {
                 viewModel.uiState.value.isoFlashStatus.sha256Hex.length == 64
         }
         composeTestRule.onNodeWithTag("iso_writer_screen")
-            .performScrollToNode(hasText("COMPLETE"))
-        composeTestRule.onNodeWithText("COMPLETE").assertIsDisplayed()
+            .performScrollToNode(hasText("Complete"))
+        composeTestRule.onNodeWithText("Complete").assertIsDisplayed()
         composeTestRule.onNodeWithTag("iso_writer_screen")
             .performTouchInput { swipeUp(startY = bottom * 0.7f, endY = bottom * 0.25f) }
         composeTestRule.waitForIdle()
@@ -332,8 +341,8 @@ class UsbStudioUiCujTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("partition_manager_screen")
-            .performScrollToNode(hasTestTag("part_scheme_MBR"))
-        composeTestRule.onNodeWithTag("part_scheme_MBR").performClick()
+            .performScrollToNode(hasTestTag("part_scheme"))
+        composeTestRule.onNode(hasText("MBR") and hasAnyAncestor(hasTestTag("part_scheme"))).performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("partition_manager_screen")
@@ -381,9 +390,52 @@ class UsbStudioUiCujTest {
         }
 
         composeTestRule.onNodeWithText("LBA 0 • Master Boot Record").assertIsDisplayed()
-        composeTestRule.onNodeWithText("512 BYTES").assertIsDisplayed()
+        composeTestRule.onNodeWithText("512 bytes").assertIsDisplayed()
         composeTestRule.onNodeWithTag("close_hex_dialog_button").performClick()
         composeTestRule.waitForIdle()
         assertTrue(viewModel.uiState.value.activeHexInspection == null)
+    }
+
+    @Test
+    fun `cuj8_settings list every licence the app comes with and open their text`() {
+        launchApp()
+
+        composeTestRule.onNodeWithTag("settings_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Licences").performClick()
+        composeTestRule.waitForIdle()
+
+        val files = app.assets.list("licences").orEmpty()
+        assertEquals(
+            setOf("usb_studio", "backdrop", "google_sans_flex", "jetbrains_mono", "libraries"),
+            files.map { it.substringBefore('-') }.toSet()
+        )
+        files.forEach { composeTestRule.onNodeWithTag("licence_$it").assertExists() }
+        composeTestRule.onNodeWithTag("licence_usb_studio-GPL-3.0.txt").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("licence_text").assertIsDisplayed()
+        composeTestRule.onNodeWithText("GNU GENERAL PUBLIC LICENSE", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `cuj9_a word typed for one question does not count for the next`() {
+        launchApp(mountSampleSafDrives = 1)
+        composeTestRule.onNodeWithTag("nav_tab_format").performClick()
+        composeTestRule.waitForIdle()
+
+        fun ask() {
+            composeTestRule.onNodeWithTag("format_tool_screen").performScrollToNode(hasTestTag("arm_format_button"))
+            composeTestRule.onNodeWithTag("arm_format_button").performClick()
+            composeTestRule.waitForIdle()
+        }
+        ask()
+        composeTestRule.onNodeWithTag("confirm_dialog_input").performTextInput("ERASE")
+        composeTestRule.onNodeWithTag("execute_format_button").assertIsEnabled()
+        composeTestRule.onNodeWithTag("confirm_dialog_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("execute_format_button").assertDoesNotExist()
+        ask()
+        composeTestRule.onNodeWithTag("execute_format_button").assertIsNotEnabled()
+        assertFalse(viewModel.uiState.value.formatStatus.isRunning)
     }
 }

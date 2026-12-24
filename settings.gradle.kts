@@ -23,3 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = "USB Studio"
 
 include(":app")
+include(":kit")
+project(":kit").projectDir = file("serenity-kit/kit")

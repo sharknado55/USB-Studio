@@ -8,6 +8,8 @@ import com.example.data.FileBlockTransport
 import com.example.data.UsbDiskEngine
 import com.example.model.FileSystemType
 import com.example.model.PartitionScheme
+import com.example.ui.AppLook
+import com.example.ui.GlassKind
 import com.example.viewmodel.UsbStudioViewModel
 import com.example.viewmodel.WorkbenchTab
 import kotlinx.coroutines.delay
@@ -67,18 +69,19 @@ class UsbStudioViewModelTest {
     }
 
     @Test
-    fun `initial bus scan discovers zero dummy drives, mounts real SAF volumes, switches target, and toggles theme`() = runBlocking {
+    fun `initial bus scan discovers zero dummy drives, mounts real SAF volumes, switches target, and keeps the glass setting`() = runBlocking {
         awaitCondition { !viewModel.uiState.value.isScanningBus }
         val emptyState = viewModel.uiState.value
         assertTrue("Zero dummy drives should exist initially", emptyState.drives.isEmpty())
         assertNull(emptyState.selectedDrive)
-        assertTrue(emptyState.darkTheme)
         assertTrue(emptyState.logs.isNotEmpty())
 
-        viewModel.toggleTheme()
-        assertFalse(viewModel.uiState.value.darkTheme)
-        viewModel.toggleTheme()
-        assertTrue(viewModel.uiState.value.darkTheme)
+        // The glass setting took the place of the light theme. It has to outlive the app.
+        val look = AppLook(ApplicationProvider.getApplicationContext())
+        assertTrue(look.glass && look.liquid)
+        look.kind = GlassKind.Off
+        assertFalse(look.glass)
+        assertEquals(GlassKind.Off, AppLook(ApplicationProvider.getApplicationContext()).kind)
 
         mountSafTestDrive("VOL-0001")
         mountSafTestDrive("VOL-0002")
@@ -287,5 +290,36 @@ class UsbStudioViewModelTest {
         assertEquals(512, hex.bytes.size)
         assertEquals(0x55.toByte(), hex.bytes[510])
         assertEquals(0xAA.toByte(), hex.bytes[511])
+    }
+
+    @Test
+    fun `files the editor cannot show completely open read-only and are never overwritten`() = runBlocking {
+        mountSafTestDrive("VOL-0001")
+        val folder = File(ApplicationProvider.getApplicationContext<Application>().cacheDir, "test_saf_provider_roots/VOL-0001")
+        val contents = mapOf(
+            "full.txt" to ByteArray(65536) { 'a'.code.toByte() },
+            "long.txt" to ByteArray(65537) { 'a'.code.toByte() },
+            "latin1.txt" to "caf\u00E9".toByteArray(Charsets.ISO_8859_1),
+            "photo.jpg" to byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0, 1, 2),
+            "zeros.bin" to ByteArray(16),
+            "words.txt" to "\uFEFFna\u00EFve \uD83D\uDE00\r\nline two".toByteArray()
+        )
+        contents.forEach { (name, bytes) -> File(folder, name).writeBytes(bytes) }
+        viewModel.navigateToPath("/")
+        awaitCondition { viewModel.uiState.value.fileEntries.size == contents.size }
+
+        contents.keys.forEach { name ->
+            val entry = viewModel.uiState.value.fileEntries.first { it.name == name }
+            viewModel.openFileForEditing(entry)
+            awaitCondition { viewModel.uiState.value.selectedFileForEdit?.name == name }
+            val editable = name == "full.txt" || name == "words.txt"
+            assertEquals(name, editable, viewModel.uiState.value.editingFileReadOnlyReason == null)
+
+            viewModel.createOrSaveTextFile(name, viewModel.uiState.value.editingFileText, existingEntry = entry)
+            if (editable) awaitCondition { viewModel.uiState.value.selectedFileForEdit == null }
+            else assertNotNull(viewModel.uiState.value.selectedFileForEdit)
+            assertTrue("$name must keep its content", contents.getValue(name).contentEquals(File(folder, name).readBytes()))
+            viewModel.closeFileEditor()
+        }
     }
 }
